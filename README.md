@@ -1,6 +1,6 @@
 # Frame · YouTube Offline
 
-A Windows-first desktop video space built with Electron, React, TypeScript, Vite, and Tailwind CSS. **Phases 1–7 have source implementations:** desktop foundation, interface, persistent local library, offline playback with resume/history, YouTube API discovery, saved links, the official online player, authorized direct-media downloads, mixed playlists, and organization settings. Live Google API access and real YouTube playback require verification with your own key/network; automated YouTube tests use controlled responses. Phase 8 optimization and Windows release validation remain pending.
+A Windows-first desktop video space built with Electron, React, TypeScript, Vite, and Tailwind CSS. Frame includes a persistent local library, offline playback with resume and history, YouTube discovery and playback through the official player, authorized direct-media downloads, mixed playlists, and organization settings. See [Windows release validation](#windows-release-validation) for the Phase 8 candidate and remaining checks.
 
 ## Development
 
@@ -90,7 +90,24 @@ node node_modules/electron/install.js
 npm run dist:win
 ```
 
-Electron Builder is configured for an NSIS installer in `release/`, with an installation-directory choice and desktop shortcut. Installer generation, installation, launch, and uninstallation must still be validated on Windows. This repository does not include signing credentials or a custom installer icon. An unsigned installer may trigger Windows SmartScreen; configure signing securely for distribution.
+Electron Builder writes the x64 NSIS installer to `release/`. The installer offers an installation-directory choice and a desktop shortcut. The uninstaller is configured to preserve Frame's app data.
+
+## Windows release validation
+
+The unsigned 0.1.1 candidate passed Windows x64 install, launch, upgrade from 0.1.0, and uninstall checks. All five sampled files in the isolated test profile kept their original SHA-256 hashes after upgrade and uninstall. These covered the library, organization and downloads databases, an encrypted test API key, and the source video. Microsoft Defender reported no threats when scanning the 0.1.1 installer and unpacked app.
+
+The installer shrank from 122.7 MB to 120.4 MB by packaging the bundled renderer without duplicate copies of its dependencies. Packaged library queries over 5,000 synthetic records took about 14 ms at the 95th percentile across 40 requests on the test PC.
+
+With Frame built and packaged, run the checks from an active Windows desktop session:
+
+```powershell
+npm run test:release
+npm run test:release -- --live --report release/live-validation.json
+```
+
+Both commands use a temporary app profile. The first uses local fixtures and a synthetic key. Live mode uses an existing environment key or copies the saved encrypted credential and the Windows-wrapped key needed to open it into that temporary profile. Live validation confirmed YouTube popular videos and search, plus cancellation, retry and library import of the [MDN sample MP4](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/video). A separate visual check on the optimized 0.1.0 build with the same runtime confirmed YouTube playback, captions, fullscreen and browser fallback.
+
+The candidate was tested at 100% Windows display scaling with 100–200% app zoom. Additional Windows display scale settings, physical audio output and installer signing remain open.
 
 ## Architecture and security
 
@@ -164,7 +181,7 @@ Keyboard shortcuts, when focus is outside controls/text fields/dialogs:
 
 The main process resolves only imported IDs into short-lived playback URLs. Switching or closing a video revokes its URL; deleted entries cannot be streamed. Both streaming and checkpoint requests are validated. Subtitle paths come only from a native picker with bounded reads, not renderer arguments. The renderer keeps Node access disabled and never receives a generic filesystem API. The existing cache/metadata schemes remain separate from playback access.
 
-`npm run test:playback` (after `npm run build`, with a display; use `xvfb-run -a` on headless Linux) exercises actual decoding, play/pause, seeking, volume/mute, keyboard controls, speed, theater/fullscreen, idle fading and cursor hiding, movement/pause/keyboard wake, caption positioning, SRT captions, resume/history across restart, autoplay/end-of-queue, URL revocation, and missing/corrupt-file recovery. It uses generated fixtures, temporary app data, test-only native dialog stubs, and blocks all HTTP(S) requests. FFmpeg is not required to run tests. Windows codec, audio-device, fullscreen, and installer behavior still require testing on Windows with real files; Linux test results do not establish those outcomes.
+`npm run test:playback` (after `npm run build`, with a display; use `xvfb-run -a` on headless Linux) exercises actual decoding, play/pause, seeking, volume/mute, keyboard controls, speed, theater/fullscreen, idle fading and cursor hiding, movement/pause/keyboard wake, caption positioning, SRT captions, resume/history across restart, autoplay/end-of-queue, URL revocation, and missing/corrupt-file recovery. It uses generated fixtures, temporary app data, test-only native dialog stubs, and blocks all HTTP(S) requests. FFmpeg is not required to run tests.
 
 ## YouTube setup and use (Phase 5)
 
@@ -185,7 +202,7 @@ Relevant official references: [Data API](https://developers.google.com/youtube/v
 ### Phase 5 verification and network requirements
 
 - `npm test` checks request construction/validation, API normalization, caching/deduplication, quota/key/offline redaction, saved-link persistence/metadata expiry, and the key-store adapter. These are controlled tests, not live requests.
-- `npm run test:youtube` (after build, with a display; use `xvfb-run -a` on headless Linux) intercepts Google/player HTTPS URLs with controlled local responses. It exercises the actual Electron IPC, discovery UI, paging/search, saved-link restart persistence, missing-key/quota fallbacks, native view bounds/modal hiding/cleanup, configured Fetch referrer, and isolation. **It does not prove a live Google request succeeds, that a real YouTube player accepts the client identity, or that a video plays.** Windows DPAPI/native key import and real network behavior still require target-machine validation.
+- `npm run test:youtube` (after build, with a display; use `xvfb-run -a` on headless Linux) intercepts Google/player HTTPS URLs with controlled local responses. It exercises the actual Electron IPC, discovery UI, paging/search, saved-link restart persistence, missing-key/quota fallbacks, native view bounds/modal hiding/cleanup, configured Fetch referrer, and isolation. The live checks are recorded separately under [Windows release validation](#windows-release-validation).
 - On your Windows computer, import your key, search for a known public video, browse popular videos, save a link and restart, then load the official player. Verify actual playback, fullscreen, available captions, resizing/scrolling, browser fallback, and that the offline library still works with the network disconnected. If error 153 occurs, use Open on YouTube and report only the error code, never your key.
 - Google API and embedding verification were not run live in the cloud: no key is injected there, and its custom egress allowlist currently excludes Google/YouTube. No credentials were invented or requested in chat. The user's local Windows key is intentionally not available to cloud tests.
 - Restricted environments need access to `www.googleapis.com`, `www.youtube-nocookie.com`, `www.youtube.com`, `i.ytimg.com`, and the official player/CDN dependencies (commonly `*.googlevideo.com`, `*.ytimg.com`, `*.youtube.com`, and `*.gstatic.com`). Actual domains can vary by region/consent state. Configure allowed destinations in environment settings; code cannot grant network access. Chromium API/player sessions reuse the managed proxy when provided and keep TLS verification enabled. These domains were documented, not applied or published to cloud settings.
@@ -201,9 +218,9 @@ Relevant official references: [Data API](https://developers.google.com/youtube/v
 
 The queue lives in `userData/downloads.sqlite` (with SQLite WAL sidecars). Source URLs, including signed query strings, are OS-encrypted through Electron safeStorage before persistence; secure storage is required to add a download. Only display names, hostnames, state, byte counts and generic errors are returned through the fixed download IPC bridge. URLs are never sent to the YouTube API or its credential store. Every HTTPS redirect is validated; DNS results containing private, loopback or reserved addresses are rejected and connections are pinned to the validated address. This is a direct-file downloader, not a browser or a YouTube media extractor.
 
-`npm test` covers URL/address validation, DNS pinning, redirected private destinations, transfer validation, cancellation, retry, crash/restart recovery, file preservation and real SQLite library integration. `npm run test:downloads` runs the production Electron UI/IPC, real file writes, OS-encrypted queue, generated-media decoding, cancel/retry and restart persistence against test-only controlled transport responses with temporary app data. It does not establish availability of a specific live download host. Windows build/unit/UI/desktop checks were run during Phase 6; installer generation, installation, uninstallation, real-network YouTube playback and target-machine display/audio checks remain release work. Phase 8 has not been started.
+`npm test` covers URL/address validation, DNS pinning, redirected private destinations, transfer validation, cancellation, retry, crash/restart recovery, file preservation and real SQLite library integration. `npm run test:downloads` runs the production Electron UI/IPC, real file writes, OS-encrypted queue, generated-media decoding, cancel/retry and restart persistence against controlled transport responses with temporary app data. See [Windows release validation](#windows-release-validation) for the live transfer check.
 
-Appearance regression tests exercise all six colorways in both modes, saved selection, native radio keyboard navigation, invalid preference recovery, and desktop/mobile overflow. The expanded Electron playback test verifies fullscreen fading with real playing media. Windows display scaling and fullscreen appearance still need a check on the target Windows computer.
+Appearance regression tests exercise all six colorways in both modes, saved selection, native radio keyboard navigation, invalid preference recovery, and desktop/mobile overflow. The expanded Electron playback test verifies fullscreen fading with real playing media.
 
 ## Organization and settings (Phase 7)
 
@@ -218,4 +235,4 @@ Appearance regression tests exercise all six colorways in both modes, saved sele
 
 Playlists, local bookmarks, playback/queue settings, directory grants, and YouTube visits live in `userData/organization.sqlite`. Local video/history data and API-key storage remain in their existing locations. Close Frame before backing up the whole user-data directory. No database reset or new dependency is required. Frame-themed confirmations protect playlist deletion, history clearing, and cache clearing. They follow the active colorway and light/dark mode, focus the safe action by default, and cancel on Escape, backdrop dismissal, window close, or app reload. The main process owns each pending action and validates its confirmation token. File and folder selections continue to use native pickers. IPC grants fixed capabilities; folder/file paths still come from native selection rather than renderer arguments.
 
-`npm run test:organization` runs against production files with temporary app data and generated WebM media, blocking external requests. It exercises the real UI/IPC/SQLite, mixed references, local repeat-one, shuffle/next, ordering, missing files, defaults, folder scans, preview regeneration, history controls, native cancellation, restart persistence, and preservation of source files. The YouTube portion uses a controlled document and verifies parameter construction, visit recording, and native-view hiding; it does not prove live YouTube playback. Unit tests also cover queue boundaries/repeat modes, request validation, migrations, bounded folder traversal, and persistent data behavior. Windows installer, native dialogs, DPAPI, real codecs/audio, and live YouTube behavior still need target-Windows verification.
+`npm run test:organization` runs against production files with temporary app data and generated WebM media, blocking external requests. It exercises the real UI/IPC/SQLite, mixed references, local repeat-one, shuffle/next, ordering, missing files, defaults, folder scans, preview regeneration, history controls, native cancellation, restart persistence, and preservation of source files. The YouTube portion uses a controlled document and verifies parameter construction, visit recording, and native-view hiding; it does not prove live YouTube playback. Unit tests also cover queue boundaries/repeat modes, request validation, migrations, bounded folder traversal, and persistent data behavior.

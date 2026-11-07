@@ -1,7 +1,7 @@
 import { _electron as electron } from "@playwright/test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -28,7 +28,8 @@ try {
       typeof window.require !== "undefined" ||
       typeof window.process !== "undefined",
   }));
-  assert.equal(bridge.info.version, "0.1.0");
+  const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(bridge.info.version, manifest.version);
   assert.deepEqual(bridge.keys, [
     "confirmation",
     "downloads",
